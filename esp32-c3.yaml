@@ -1,0 +1,163 @@
+captive_portal:
+
+# Speaker Configuration (Passive Buzzer)
+output:
+  - platform: ledc
+    id: output_buzzer
+    pin: 21
+
+# RTTTL Activation
+rtttl:
+  output: output_buzzer
+
+# Stepper Motor and ULN2003 Driver Configuration
+stepper:
+  - platform: uln2003
+    id: feeder_motor
+    pin_a: GPIO0
+    pin_b: GPIO1
+    pin_c: GPIO2
+    pin_d: GPIO3
+    max_speed: 350 steps/s
+    sleep_when_done: true
+
+# Creates a toggle switch in Home Assistant
+switch:
+  - platform: template
+    name: "Stress Test (Back and Forth)"
+    id: switch_stress_test
+    icon: "mdi:robot-industrial"
+    optimistic: true 
+    turn_on_action:
+      - script.execute: back_and_forth_loop
+    turn_off_action:
+      - script.stop: back_and_forth_loop
+
+script:
+  - id: dispense_portion
+    mode: queued
+    then:
+      - logger.log:
+          level: INFO
+          format: "[FEEDER] Starting AGGRESSIVE Anti-Jam routine"
+
+      # =========================================================
+      # 1. INITIAL VIBRATION (5 vigorous isolated shakes)
+      # =========================================================
+      - lambda: 'id(feeder_motor).set_max_speed(600);' # High speed to create a "jolt"
+      
+      - repeat:
+          count: 5
+          then:
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+
+      # =========================================================
+      # 2. MAJOR SAFETY RETRACT (Decompresses kibble at the base)
+      # =========================================================
+      - lambda: 'id(feeder_motor).set_max_speed(300);'
+      - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 800;' }
+      - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+      - delay: 100ms
+
+      # =========================================================
+      # 3. DISPENSE LOOP (Repeats 5 times = 1 full rotation)
+      # =========================================================
+      - repeat:
+          count: 5
+          then:
+            # --- EXTREME MICRO-VIBRATIONS BEFORE ADVANCING ---
+            - lambda: 'id(feeder_motor).set_max_speed(600);'
+            
+            # Shake 1
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            # Shake 2
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            # Shake 3
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            # Shake 4
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            # Shake 5
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position - 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 150;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+
+            # --- KIBBLE ADVANCE ---
+            - lambda: 'id(feeder_motor).set_max_speed(300);' # Slows down to push with torque
+            - stepper.set_target: { id: feeder_motor, target: !lambda 'return id(feeder_motor).current_position + 820;' }
+            - wait_until: { lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;' }
+            - delay: 50ms
+
+      # =========================================================
+      # 4. FINISH AND MUSIC 
+      # =========================================================
+      - logger.log:
+          level: INFO
+          format: "✅ [FEEDER] Portion dispensed perfectly!"
+      - rtttl.play: "FurElise:d=4,o=5,b=125:8e6,8d#6,8e6,8d#6,8e6,8b,8d6,8c6,a.,8p,8c,8e,8a,b.,8p,8e,8g#,8b,c6.,8p,8e6,8d#6,8e6,8d#6,8e6,8b,8d6,8c6,a.,8p,8c,8e,8a,b.,8p,8e,8c6,8b,a."
+  
+  - id: back_and_forth_loop
+    mode: restart
+    then:
+      # "Chewing" Block (Repeats 4 times to complete 1 full rotation)
+      - repeat:
+          count: 4
+          then:
+            - stepper.set_target:
+                id: feeder_motor
+                target: !lambda 'return id(feeder_motor).current_position + 1024;'
+            - wait_until:
+                lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;'
+            
+            - stepper.set_target:
+                id: feeder_motor
+                target: !lambda 'return id(feeder_motor).current_position - 512;'
+            - wait_until:
+                lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;'
+            
+            - stepper.set_target:
+                id: feeder_motor
+                target: !lambda 'return id(feeder_motor).current_position + 512;'
+            - wait_until:
+                lambda: 'return id(feeder_motor).current_position == id(feeder_motor).target_position;'
+
+      # ============================================================
+      # OUR CONSOLE.LOG (Will appear green in the log terminal)
+      # ============================================================
+      - logger.log:
+          level: INFO
+          format: "🟢 [FEEDER] +1 Full Rotation (Base Portion) dispensed successfully!"
+      # ============================================================
+
+      # Safety pause between rotations
+      - delay: 2s
+      
+      # Checks if the switch is still on to continue the test
+      - if:
+          condition:
+            switch.is_on: switch_stress_test
+          then:
+            - script.execute: back_and_forth_loop
+
+button:
+  - platform: template
+    name: "Feed Pet (1 Portion)"
+    id: button_feed
+    icon: "mdi:cat"
+    on_press:
+      - script.execute: dispense_portion
